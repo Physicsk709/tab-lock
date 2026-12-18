@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tab Lock</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100vw;
+      height: 100vh;
+      font-family: system-ui, -apple-system, Arial, sans-serif;
+      background: #090d16;
+      color: #f8fafc;
+      overflow: hidden;
+    }
+    .overlay, .unlocked-wrap {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      background: #090d16;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 9999;
+    }
+    .overlay { pointer-events: none; }
+    .hidden { display: none; }
+    .box, .unlocked-bar {
+      width: 100%;
+      max-width: 360px;
+      background: #1e293b;
+      border: 2px solid #38bdf8;
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
+      pointer-events: auto;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .box.alert-border {
+      border-color: #f87171;
+      box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.45), 0 20px 40px rgba(0, 0, 0, 0.45);
+    }
+    .unlocked-bar { text-align: center; }
+    .profile {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #334155;
+    }
+    .unlocked-bar .profile { justify-content: center; text-align: left; }
+    .avatar {
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      background: #0f172a;
+      border: 1px solid #38bdf8;
+      color: #38bdf8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 16px;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .profile-name { font-size: 15px; font-weight: 700; color: #f8fafc; line-height: 1.2; }
+    .profile-sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    h1 { margin: 0 0 8px; font-size: 20px; }
+    p { margin: 0 0 16px; font-size: 13px; color: #cbd5e1; line-height: 1.4; }
+    .pw-row { display: flex; gap: 8px; margin-bottom: 12px; }
+    input {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      font-size: 14px;
+    }
+    .pw-row input { flex: 1; }
+    button {
+      width: 100%;
+      padding: 11px;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pw-row button {
+      width: auto;
+      padding: 0 12px;
+      background: #334155;
+      color: #f8fafc;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .primary { background: #38bdf8; color: #082f49; }
+    .secondary { background: #334155; color: #f8fafc; margin-top: 10px; }
+    .danger { background: #7f1d1d; color: #fecaca; margin-top: 10px; }
+    .status { margin-top: 10px; min-height: 18px; font-size: 13px; color: #fda4af; }
+    .status.ok { color: #86efac; }
+  </style>
+</head>
+<body>
+  <div id="lockScreen" class="overlay">
+    <div id="lockBox" class="box">
+      <div class="profile">
+        <div class="avatar" data-avatar></div>
+        <div>
+          <div class="profile-name" data-profile-name>Personal Account</div>
+          <div class="profile-sub" data-profile-sub>Tab Lock</div>
+        </div>
+      </div>
+      <h1 id="lockTitle">Locked</h1>
+      <p id="lockDesc">Enter your password to unlock this tab.</p>
+      <div class="pw-row">
+        <input type="password" id="passwordField" placeholder="Password" autocomplete="off" />
+        <button id="showPwBtn" type="button">Show</button>
+      </div>
+      <button id="submitBtn" class="primary" type="button">Unlock</button>
+      <button id="exitLockTabBtn" class="danger" type="button">Exit Tab</button>
+      <div id="statusMsg" class="status"></div>
+    </div>
+  </div>
+
+  <div id="unlockedView" class="unlocked-wrap hidden">
+    <div class="unlocked-bar">
+      <div class="profile">
+        <div class="avatar" data-avatar></div>
+        <div>
+          <div class="profile-name" data-profile-name>Personal Account</div>
+          <div class="profile-sub" data-profile-sub>Unlocked</div>
+        </div>
+      </div>
+      <h1>Unlocked</h1>
+      <p>This tab is unlocked.</p>
+      <button id="fsBtn" class="primary" type="button">Toggle Full Screen</button>
+      <button id="lockAgainBtn" class="secondary" type="button">Lock Now</button>
+      <button id="exitTabBtn" class="danger" type="button">Exit Tab</button>
+    </div>
+  </div>
+
+  <script>
+    const HASH_STORE = "tab_lock_instant_overlay_v1";
+    const PROFILE_CONFIG = {
+      name: "Personal Google",
+      subtitle: "Protected Session",
+      avatarUrl: ""
+    };
+
+    const BLOCKED_CTRL_KEYS = new Set(["h", "t", "n", "w", "j", "l", "k", "u", "g", "d", "s", "p", "o", "r"]);
+    const supportsKeyboardLock = ("keyboard" in navigator) && ("lock" in navigator.keyboard);
+    let isLocked = true;
+    let mustStayFullScreen = true;
+
+    const lockScreen = document.getElementById("lockScreen");
+    const lockBox = document.getElementById("lockBox");
+    const unlockedView = document.getElementById("unlockedView");
+    const lockTitle = document.getElementById("lockTitle");
+    const lockDesc = document.getElementById("lockDesc");
+    const passwordField = document.getElementById("passwordField");
+    const showPwBtn = document.getElementById("showPwBtn");
+    const submitBtn = document.getElementById("submitBtn");
+    const exitLockTabBtn = document.getElementById("exitLockTabBtn");
+    const fsBtn = document.getElementById("fsBtn");
+    const lockAgainBtn = document.getElementById("lockAgainBtn");
+    const exitTabBtn = document.getElementById("exitTabBtn");
+    const statusMsg = document.getElementById("statusMsg");
+    const lockControls = new Set([passwordField, showPwBtn, submitBtn, exitLockTabBtn]);
+
+    function getProfileData() {
+      const params = new URLSearchParams(window.location.search);
+      const name = (params.get("name") || PROFILE_CONFIG.name || "Account").trim();
+      const subtitle = (params.get("sub") || PROFILE_CONFIG.subtitle || "Tab Lock").trim();
+      const avatarUrl = (params.get("avatar") || PROFILE_CONFIG.avatarUrl || "").trim();
+      return { name, subtitle, avatarUrl };
+    }
+
+    function getInitials(name) {
+      const parts = name.split(/\s+/).filter(Boolean);
+      if (parts.length === 0) return "?";
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+
+    function renderProfile() {
+      const { name, subtitle, avatarUrl } = getProfileData();
+      document.querySelectorAll("[data-profile-name]").forEach(el => { el.textContent = name; });
+      document.querySelectorAll("[data-profile-sub]").forEach(el => { el.textContent = subtitle; });
+      document.querySelectorAll("[data-avatar]").forEach(el => {
+        el.textContent = "";
+        if (avatarUrl) {
+          const img = document.createElement("img");
+          img.src = avatarUrl;
+          img.alt = `${name} profile picture`;
+          img.onerror = () => {
+            img.remove();
+            el.textContent = getInitials(name);
+          };
+          el.appendChild(img);
+        } else {
+          el.textContent = getInitials(name);
+        }
+      });
+    }
+
+    async function hashText(str) {
+      const data = new TextEncoder().encode(str);
+      const digest = await crypto.subtle.digest("SHA-256", data);
+      return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    function getFullScreenElement() {
+      return document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
+    }
+
+    function requestFullScreenNow() {
+      if (getFullScreenElement()) return;
+      const el = document.documentElement;
+      const fn = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+      if (!fn) return;
+      try {
+        const res = fn.call(el);
+        if (res && typeof res.catch === "function") res.catch(() => {});
+      } catch {}
+    }
+
+    function exitFullScreenNow() {
+      if (!getFullScreenElement()) return;
+      const fn = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
+      if (!fn) return;
+      try {
+        const res = fn.call(document);
+        if (res && typeof res.catch === "function") res.catch(() => {});
+      } catch {}
+    }
+
+    async function syncKeyboardLock() {
+      if (!supportsKeyboardLock) return;
+      try {
+        if (getFullScreenElement() && isLocked) {
+          await navigator.keyboard.lock(["Escape"]);
+        } else {
+          navigator.keyboard.unlock();
+        }
+      } catch {}
+    }
+
+    function onFullScreenChange() {
+      syncKeyboardLock();
+      if (isLocked && mustStayFullScreen && !getFullScreenElement()) {
+        statusMsg.textContent = "Full screen exited — click or type to re-enter until unlocked.";
+        statusMsg.className = "status";
+      }
+    }
+
+    document.addEventListener("fullscreenchange", onFullScreenChange);
+    document.addEventListener("webkitfullscreenchange", onFullScreenChange);
+
+    function enforceLockGestures() {
+      if (isLocked && mustStayFullScreen) {
+        requestFullScreenNow();
+      }
+    }
+
+    function showLockScreen(message = "", isOk = false) {
+      isLocked = true;
+      mustStayFullScreen = true;
+      const hasPassword = Boolean(localStorage.getItem(HASH_STORE));
+      lockScreen.classList.remove("hidden");
+      unlockedView.classList.add("hidden");
+      lockBox.classList.remove("alert-border");
+
+      if (!hasPassword) {
+        lockTitle.textContent = "Create Lock Password";
+        lockDesc.textContent = "Set a password once. Use Show to check your typing.";
+        submitBtn.textContent = "Save & Lock";
+      } else {
+        lockTitle.textContent = "Locked";
+        lockDesc.textContent = "Enter your password to unlock this tab.";
+        submitBtn.textContent = "Unlock";
+      }
+
+      passwordField.value = "";
+      passwordField.type = "password";
+      showPwBtn.textContent = "Show";
+      statusMsg.textContent = message;
+      statusMsg.className = isOk ? "status ok" : "status";
+      setTimeout(() => passwordField.focus(), 20);
+    }
+
+    function showUnlockedScreen() {
+      isLocked = false;
+      mustStayFullScreen = false;
+      lockBox.classList.remove("alert-border");
+      lockScreen.classList.add("hidden");
+      unlockedView.classList.remove("hidden");
+      statusMsg.textContent = "";
+      if (supportsKeyboardLock) {
+        try { navigator.keyboard.unlock(); } catch {}
+      }
+      exitFullScreenNow();
+    }
+
+    async function handleSubmit() {
+      const raw = passwordField.value;
+      if (!raw) {
+        requestFullScreenNow();
+        showLockScreen("Enter a password first.", false);
+        return;
+      }
+
+      const enteredHash = await hashText(raw);
+      const savedHash = localStorage.getItem(HASH_STORE);
+
+      if (!savedHash) {
+        localStorage.setItem(HASH_STORE, enteredHash);
+        requestFullScreenNow();
+        showLockScreen("Password saved and locked.", true);
+        return;
+      }
+
+      if (enteredHash === savedHash) {
+        showUnlockedScreen();
+      } else {
+        requestFullScreenNow();
+        showLockScreen("Incorrect password.", false);
+      }
+    }
+
+    function exitTab() {
+      isLocked = false;
+      mustStayFullScreen = false;
+      lockBox.classList.remove("alert-border");
+      if (supportsKeyboardLock) {
+        try { navigator.keyboard.unlock(); } catch {}
+      }
+      exitFullScreenNow();
+      window.open("", "_self");
+      window.close();
+      setTimeout(() => {
+        if (!window.closed) {
+          window.location.replace("about:blank");
+        }
+      }, 120);
+    }
+
+    lockScreen.addEventListener("pointerdown", (e) => {
+      if (!isLocked) return;
+      if (!lockBox.contains(e.target)) {
+        e.preventDefault();
+        e.stopPropagation();
+        passwordField.focus();
+      }
+      enforceLockGestures();
+    }, true);
+
+    window.addEventListener("pointerup", () => {
+      if (isLocked) enforceLockGestures();
+    }, true);
+
+    lockScreen.addEventListener("focusout", (e) => {
+      if (!isLocked) return;
+      const nextTarget = e.relatedTarget;
+      if (!nextTarget || !lockBox.contains(nextTarget)) {
+        setTimeout(() => {
+          if (isLocked && !lockControls.has(document.activeElement)) {
+            passwordField.focus();
+          }
+        }, 0);
+      }
+    });
+
+    window.addEventListener("blur", () => {
+      if (!isLocked) return;
+      lockBox.classList.add("alert-border");
+    });
+
+    window.addEventListener("focus", () => {
+      if (!isLocked) return;
+      lockBox.classList.remove("alert-border");
+      passwordField.focus();
+      enforceLockGestures();
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (!isLocked) return;
+      enforceLockGestures();
+      const key = e.key.toLowerCase();
+
+      if (e.ctrlKey && BLOCKED_CTRL_KEYS.has(key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
+      if (e.key === "F1" || e.key === "F3" || e.key === "F5" || e.key === "F6" || e.key === "F11" || e.key === "F12") {
+        e.preventDefault();
+        return;
+      }
+
+      if (e.key === "Enter") handleSubmit();
+    }, true);
+
+    showPwBtn.addEventListener("click", () => {
+      enforceLockGestures();
+      const hidden = passwordField.type === "password";
+      passwordField.type = hidden ? "text" : "password";
+      showPwBtn.textContent = hidden ? "Hide" : "Show";
+      passwordField.focus();
+    });
+
+    submitBtn.addEventListener("click", () => {
+      enforceLockGestures();
+      handleSubmit();
+    });
+
+    exitLockTabBtn.addEventListener("click", exitTab);
+
+    fsBtn.addEventListener("click", () => {
+      if (!getFullScreenElement()) {
+        requestFullScreenNow();
+      } else {
+        exitFullScreenNow();
+      }
+    });
+
+    lockAgainBtn.addEventListener("click", () => {
+      showLockScreen("Tab locked.", true);
+      requestFullScreenNow();
+    });
+
+    exitTabBtn.addEventListener("click", exitTab);
+
+    renderProfile();
+    showLockScreen();
+  </script>
+</body>
+</html>
